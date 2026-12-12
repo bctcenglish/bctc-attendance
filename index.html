@@ -110,12 +110,18 @@ async function calc(s){
   const ev=[];
   for(const ym of keys){const m=await getMonth(ym);for(const d in m){if(m[d][s.id])ev.push([d,m[d][s.id]]);if(m[d]["+"+s.id])ev.push([d,"M"])}}
   ev.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
-  const by={},g=ym=>by[ym]||(by[ym]={p:0,a:0,t:0,x:0,mk:0,ab:[],mu:[]}),pqs={};
+  const by={},g=ym=>by[ym]||(by[ym]={p:0,a:0,t:0,x:0,mk:0,ab:[],mu:[]}),pqs={},left=[];
   for(const [d,v] of ev){const y=g(d.slice(0,7));
     if(v==="P"){y.p++;y.t++}
     else if(v==="A"){y.a++;y.t++;const o={d,by:null};y.ab.push(o);(pqs[d.slice(0,7)]||(pqs[d.slice(0,7)]=[])).push(o)}
-    else if(v==="M"){const q=pqs[d.slice(0,7)]||[];if(q.length){const o=q.shift();o.by=d;y.mk++;y.mu.push({d,f:o.d})}else{y.x++;y.mu.push({d,f:null})}}
+    else if(v==="M"){const q=pqs[d.slice(0,7)]||[];if(q.length){const o=q.shift();o.by=d;y.mk++;y.mu.push({d,f:o.d})}else left.push({d,y})}
   }
+  for(const {d,y} of left){
+    const ym=d.slice(0,7);let o=null;
+    for(const k of Object.keys(pqs).sort()){if(k>=ym)break;if(pqs[k].length){o=pqs[k].shift();break}}
+    if(o){o.by=d;g(o.d.slice(0,7)).mk++;y.mu.push({d,f:o.d})}else{y.x++;y.mu.push({d,f:null})}
+  }
+  for(const k in by)by[k].mu.sort((a,b)=>a.d<b.d?-1:1);
   return{by,pend:Object.values(pqs).flat().map(o=>o.d).sort()};
 }
 function fs(iso){const d=new Date(iso+"T00:00:00");return d.getDate()+" "+MON[d.getMonth()]}
@@ -145,7 +151,7 @@ async function renderMark(){
     ${extraOn?`<div class="mute" style="margin-top:10px">Tap the students attending this class</div>${dl.some(s=>legacy(s)&&extraSel.has(s.id))?'<div class="mute">Older entries on this date will be converted to make-up classes when you save.</div>':""}<div class="row" style="margin-top:6px">${dl.length?dl.map(s=>`<label class="day"><input type="checkbox" data-x="${s.id}" ${extraSel.has(s.id)?"checked":""}> ${esc(s.name)}</label>`).join(""):'<span class="mute">No students in this department.</span>'}</div>`:""}
     ${list.length?list.map(s=>`<div class="stu"><div>${esc(s.name)}<div class="mute">${sub(s)}</div></div><button class="tog ${marks[s.id]==="A"?"a":""}" data-id="${s.id}">${marks[s.id]==="A"?"Absent":"Present"}</button></div>`).join(""):`<p class="mute">${extraOn?"Choose students above.":"No "+mDept+" students are scheduled on "+DAYN[wd]+"."}</p>`}
     </div>
-    ${list.length?`<button class="btn" id="save" style="width:100%">Save attendance</button><p class="mute">${extraOn?"Present = attended, and it cancels one missed class from the same month. Absent = not recorded.":"Everyone starts as Present — tap a name to mark Absent."}</p>`:""}`;
+    ${list.length?`<button class="btn" id="save" style="width:100%">Save attendance</button><p class="mute">${extraOn?"Present = attended, and it cancels a missed class from the same month, or the earliest earlier missed class if there is none. Absent = not recorded.":"Everyone starts as Present — tap a name to mark Absent."}</p>`:""}`;
   const reset=()=>{marks={};extraSel=new Set();extraInit=false};
   document.getElementById("d").onchange=e=>{if(e.target.value){mDate=e.target.value;reset();render()}};
   document.getElementById("dp").onchange=e=>{mDept=e.target.value;reset();render()};

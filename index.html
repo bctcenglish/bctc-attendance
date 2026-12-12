@@ -110,13 +110,20 @@ async function calc(s){
   const ev=[];
   for(const ym of keys){const m=await getMonth(ym);for(const d in m){if(m[d][s.id])ev.push([d,m[d][s.id]]);if(m[d]["+"+s.id])ev.push([d,"M"])}}
   ev.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
-  const by={},g=ym=>by[ym]||(by[ym]={p:0,a:0,t:0,x:0,mk:0}),pend=[];
+  const by={},g=ym=>by[ym]||(by[ym]={p:0,a:0,t:0,x:0,mk:0,ab:[],mu:[]}),pq=[];
   for(const [d,v] of ev){const y=g(d.slice(0,7));
     if(v==="P"){y.p++;y.t++}
-    else if(v==="A"){y.a++;y.t++;pend.push(d)}
-    else if(v==="M"){if(pend.length)g(pend.shift().slice(0,7)).mk++;else y.x++}
+    else if(v==="A"){y.a++;y.t++;const o={d,by:null};y.ab.push(o);pq.push(o)}
+    else if(v==="M"){if(pq.length){const o=pq.shift();o.by=d;g(o.d.slice(0,7)).mk++;y.mu.push({d,f:o.d})}else{y.x++;y.mu.push({d,f:null})}}
   }
-  return{by,pend};
+  return{by,pend:pq.map(o=>o.d)};
+}
+function fs(iso){const d=new Date(iso+"T00:00:00");return d.getDate()+" "+MON[d.getMonth()]}
+function dd(iso,ym){return iso.slice(0,7)===ym?fs(iso):fmtD(iso)}
+function monthRecs(c,ym){
+  const y=c.by[ym]||{ab:[],mu:[]};
+  return{ab:y.ab.map(o=>dd(o.d,ym)+(o.by?" (made up on "+dd(o.by,ym)+")":" (not made up)")),
+         mu:y.mu.map(o=>dd(o.d,ym)+(o.f?" (for missed class on "+dd(o.f,ym)+")":" (extra class)"))};
 }
 function mstat(c,ym){const y=c.by[ym]||{p:0,a:0,t:0,x:0,mk:0};return{p:y.p+y.mk,a:y.a-y.mk,t:y.t,x:y.x}}
 
@@ -238,7 +245,7 @@ async function reportText(s,scope,ym){
   t+="\nPeriod: "+(scope==="month"?lab(ym):"Joining to "+fmtD(last))+"\nAttended: "+tp+"\nMissed: "+(tt-tp)+"\nTotal classes: "+tt+"\nAttendance: "+(tt?Math.round(tp*100/tt):0)+"%";
   if(scope==="all"&&lines.length>1)t+="\n\nMonth-wise (attended/total):\n"+lines.join("\n");
   if(mkT)t+="\n\nMake-up classes attended: "+mkT;
-  if(ab.length)t+="\n\nAbsent on: "+ab.map(fmtD).join(", ");
+  for(const k of ms){const r=monthRecs(c,k);if(r.ab.length||r.mu.length){t+="\n\n*"+lab(k)+"*";if(r.ab.length)t+="\nMissed: "+r.ab.join(", ");if(r.mu.length)t+="\nMake-up: "+r.mu.join(", ")}}
   return t+"\n\n- BCTC";
 }
 async function sendWA(s,scope,ym){
@@ -255,10 +262,12 @@ async function renderDetail(){
   const from=(s.joined||allFrom+"-01").slice(0,7);
   let status="Course dates not set";
   if(end){status=td>end?"Course completed":td<s.joined?"Starts "+fmtD(s.joined):Math.ceil((new Date(end+"T00:00:00")-new Date(td+"T00:00:00"))/864e5)+" days left"}
-  let rows="",tp=0,tt=0,mk=0;const c=await calc(s),absent=[...c.pend];
+  let rows="",recs="",tp=0,tt=0,mk=0;const c=await calc(s),absent=[...c.pend];
   for(const ym of monthList(from,last.slice(0,7))){
     const x=mstat(c,ym);tp+=x.p;tt+=x.t;if(c.by[ym])mk+=c.by[ym].mk+c.by[ym].x;
     const [y,mo]=ym.split("-").map(Number);
+    const r=monthRecs(c,ym);
+    if(r.ab.length||r.mu.length)recs+=`<div style="margin-top:12px"><b>${MON[mo-1]} ${y}</b>${r.ab.length?`<div class="mute" style="margin-top:4px">Missed main classes</div><div>${r.ab.join("<br>")}</div>`:""}${r.mu.length?`<div class="mute" style="margin-top:4px">Make-up / extra classes</div><div>${r.mu.join("<br>")}</div>`:""}</div>`;
     rows+=`<tr><td>${MON[mo-1]} ${y}</td><td>${x.p}</td><td class="${x.a?"miss":""}">${x.a}</td><td>${x.t}</td><td>${x.t?Math.round(x.p*100/x.t):0}%</td></tr>`;
   }
   absent.sort();
@@ -277,7 +286,7 @@ async function renderDetail(){
   <div class="card"><b>Attendance</b>
     <p>Attended <b>${tp}</b> · Missed <b class="${tt-tp?"miss":""}">${tt-tp}</b> · Total ${tt} · <b>${tt?Math.round(tp*100/tt):0}%</b></p>${mk?`<p class="mute">Make-up classes attended: ${mk}</p>`:""}
     <div class="wrap"><table class="sum"><tr><th>Month</th><th>Attended</th><th>Missed</th><th>Total</th><th>%</th></tr>${rows}</table></div></div>
-  <div class="card"><b>Absent dates (not made up yet)</b><p class="mute">${absent.length?absent.map(fmtD).join(" · "):"None"}</p></div>`;
+  <div class="card"><b>Month-wise records</b>${recs||'<p class="mute">No missed or make-up classes yet.</p>'}</div>`;
   document.getElementById("bk2").onclick=()=>{detailId=null;render()};
   const w1=document.getElementById("w1");if(w1){w1.onclick=()=>sendWA(s,"month",td.slice(0,7));document.getElementById("w2").onclick=()=>sendWA(s,"all")}
 }
